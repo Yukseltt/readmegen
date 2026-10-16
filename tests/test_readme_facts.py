@@ -224,6 +224,19 @@ class AuditTests(unittest.TestCase):
         self.assertEqual((code, result["verdict"]), (2, "BLOCK"))
         self.assertEqual(result["counts"]["missing"], 1)
 
+    def test_shell_loops_and_templated_clone_urls_are_not_findings(self):
+        loop = ("```bash\nfor s in one two; do\n  git clone \"https://github.com/acme/$s.git\" \"$HOME/x/$s\"\ndone\n```\n\n"
+                "```powershell\nforeach ($s in \"one\",\"two\") {\n  git clone \"https://github.com/acme/$s.git\"\n}\n```\n")
+        repo = base_repo(git=True)
+        try:
+            repo.write("README.md", GOOD_README + "\n## Install all\n\n" + loop)
+            repo.sh("remote", "add", "origin", "https://github.com/acme/tool.git")
+            _, result = audit(repo.root)
+        finally:
+            repo.close()
+        bad = [i for i in result["items"] if i["status"] in ("wrong", "unverified") and i["kind"] in ("command", "clone-url")]
+        self.assertEqual(bad, [])
+
     def test_placeholder_text_is_not_parsed_as_flags(self):
         self.repo.write("README.md", GOOD_README.replace(
             "python3 cli.py . --json", "python3 cli.py . --json\npython3 cli.py <folder printed by --output>"))

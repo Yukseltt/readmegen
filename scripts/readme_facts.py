@@ -43,6 +43,10 @@ README_NAMES = ("README.md", "README.markdown", "README.rst", "README.txt", "REA
 
 OK, WRONG, MISSING, UNVERIFIED, STYLE, NOTE, INFO = "ok", "wrong", "missing", "unverified", "style", "note", "info"
 
+# Shell control words that start a segment but are not commands
+SHELL_KEYWORDS = {"for", "foreach", "do", "done", "while", "until", "if", "then", "else", "elif", "fi",
+                  "case", "esac", "in", "select", "function", "{", "}", "(", ")", "}else{", "end"}
+
 # Variables that configure the interpreter, shell or toolchain rather than the project
 RUNTIME_ENV = re.compile(
     r"^(?:PYTHON[A-Z_]*|PIP_[A-Z_]+|VIRTUAL_ENV|NODE_[A-Z_]+|NPM_CONFIG_[A-Z_]+|PATH|HOME|USERPROFILE|LANG|LC_[A-Z]+|"
@@ -1000,6 +1004,8 @@ class Auditor:
                 self.check_script_args(line, segment, rel, args)
             elif rel and rel.endswith(".sh") and not os.access(os.path.join(self.repo.root, rel), os.X_OK):
                 self.add(WRONG, "command", line, segment, "{} is not executable (chmod +x or call it with bash)".format(rel))
+        elif cmd.lower() in SHELL_KEYWORDS:
+            self.add(INFO, "command", line, segment, "shell syntax, not a command")
         elif cmd in COMMON_TOOLS or base in COMMON_TOOLS:
             self.add(INFO, "command", line, segment, "external tool, not checked")
         else:
@@ -1296,7 +1302,9 @@ class Auditor:
             target = rest[1].strip("'\"").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] if len(rest) > 1 else name
             self.clone_dirs.add(target)
             remote = self.facts.get("remote")
-            if remote:
+            if re.search(r"\$(?:\{?[A-Za-z_]|env:)|%[A-Za-z_]+%", url):
+                self.add(NOTE, "clone-url", line, url, "templated URL (shell variable), not checked")
+            elif remote:
                 if norm_url(remote) == norm_url(url):
                     self.add(OK, "clone-url", line, url, "matches the origin remote")
                 else:
