@@ -224,6 +224,20 @@ class AuditTests(unittest.TestCase):
         self.assertEqual((code, result["verdict"]), (2, "BLOCK"))
         self.assertEqual(result["counts"]["missing"], 1)
 
+    def test_placeholder_text_is_not_parsed_as_flags(self):
+        self.repo.write("README.md", GOOD_README.replace(
+            "python3 cli.py . --json", "python3 cli.py . --json\npython3 cli.py <folder printed by --output>"))
+        _, result = audit(self.repo.root)
+        self.assertFalse([i for i in items(result, "wrong") if "--output>" in i["text"] or "printed" in i["text"]])
+
+    def test_runtime_variables_set_in_commands_are_notes(self):
+        self.repo.write("README.md", GOOD_README.replace(
+            "python3 cli.py . --json", "python3 cli.py . --json\nPYTHONDONTWRITEBYTECODE=1 python3 cli.py .\nNOT_IN_CODE=1 python3 cli.py ."))
+        _, result = audit(self.repo.root)
+        wrong = {i["text"] for i in items(result, "wrong", "env")}
+        self.assertNotIn("PYTHONDONTWRITEBYTECODE", wrong)
+        self.assertIn("NOT_IN_CODE", wrong)
+
     def test_unknown_flag_and_missing_script_are_wrong(self):
         self.repo.write("README.md", GOOD_README.replace("python3 cli.py . --json", "python3 cli.py --format json\n"
                                                                                    "python3 tool.py --json"))

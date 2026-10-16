@@ -42,6 +42,12 @@ ENV_EXAMPLE_NAMES = {".env.example", ".env.sample", ".env.template", ".env.dist"
 README_NAMES = ("README.md", "README.markdown", "README.rst", "README.txt", "README")
 
 OK, WRONG, MISSING, UNVERIFIED, STYLE, NOTE, INFO = "ok", "wrong", "missing", "unverified", "style", "note", "info"
+
+# Variables that configure the interpreter, shell or toolchain rather than the project
+RUNTIME_ENV = re.compile(
+    r"^(?:PYTHON[A-Z_]*|PIP_[A-Z_]+|VIRTUAL_ENV|NODE_[A-Z_]+|NPM_CONFIG_[A-Z_]+|PATH|HOME|USERPROFILE|LANG|LC_[A-Z]+|"
+    r"TERM|TZ|CI|FORCE_COLOR|NO_COLOR|GIT_[A-Z_]+|DOCKER_[A-Z_]+|UV_[A-Z_]+|POETRY_[A-Z_]+)$"
+)
 COUNTED = (MISSING, WRONG, UNVERIFIED)
 
 # Environment variable references: (regex, required-when-matched).
@@ -1065,6 +1071,14 @@ class Auditor:
             self.add(UNVERIFIED, "command", line, segment, "module {} is neither in the repo nor a declared dependency".format(module))
 
     def check_script_args(self, line, segment, rel, args):
+        # Drop <placeholder text> spans, which may contain words such as "--apply"
+        kept, depth = [], 0
+        for a in args:
+            if depth or a.startswith("<"):
+                depth = 0 if a.endswith(">") else 1
+                continue
+            kept.append(a)
+        args = kept
         info = self.facts["cli"].get(rel)
         flags = [a.split("=", 1)[0] for a in args if a.startswith("-") and a != "-" and not re.match(r"^-\d", a)]
         positionals = [a for a in args if not a.startswith("-")]
@@ -1296,6 +1310,9 @@ class Auditor:
 
     # -- other claims
     def env_claim(self, line, name, how):
+        if how == "set in a command" and RUNTIME_ENV.match(name):
+            self.add(NOTE, "env", line, name, "runtime variable for the interpreter or toolchain, not read by the project")
+            return
         self.mentioned_env.add(name)
         env = self.facts["env"]
         examples = set()
